@@ -1,0 +1,288 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Bukowski MIDI Rhapsody</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.2/p5.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script src="https://unpkg.com/@tonejs/midi"></script>
+
+    <style>
+        body {
+            margin: 0;
+            background-color: #111;
+            color: #ddd;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #ui-container {
+            position: absolute;
+            text-align: center;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .start-btn {
+            background: transparent;
+            border: 2px solid #ddd;
+            color: #ddd;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-family: 'Courier New', Courier, monospace;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        .start-btn:hover {
+            background: #ddd;
+            color: #111;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
+        }
+        .hidden { display: none !important; }
+        #loading { color: #666; font-size: 12px; margin-top: 10px;}
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <h1 style="margin-bottom: 40px; font-weight: normal;">NIGHTFALL RHAPSODY<br><span style="font-size:0.5em; color:#666;">MIDI EDITION</span></h1>
+        <button id="btn-jp" class="start-btn" disabled>LOADING MIDI...</button>
+        <button id="btn-en" class="start-btn" disabled>LOADING MIDI...</button>
+        <div id="loading">Fetching 'Nightfall_Rhapsody.mid'...</div>
+    </div>
+
+    <script>
+        // --- 変数定義 ---
+        let midiData = null;
+        let synth;
+        let isPlaying = false;
+        let selectedLang = 'JP';
+        
+        // 詩の進行管理
+        let currentPoemIndex = 0;
+        let currentLineIndex = 0;
+        let currentText = "";
+        let alphaValue = 0;
+        
+        // トリガー制御
+        let lastTriggerTime = 0;
+        const minTimeBetweenLines = 2.0; // 次の行が出るまでの最小間隔(秒)
+
+        // --- 詩データ (JSON) ---
+        const poemsData = [
+            {
+                id: 1,
+                JP: [
+                    "太陽が死んだ。葬式もなしに。",
+                    "俺は欠けたグラスに、安物のウィスキーを注ぐ。",
+                    "部屋の隅にあるピアノは、まるで口を閉ざした棺桶みたいだ。",
+                    "だが、今夜はこいつに喋らせなきゃならない。",
+                    "「ラプソディ」だと？ 笑わせるな。",
+                    "そんな上品なもんじゃない。",
+                    "これは、家賃を滞納した男の、ただの呻き声だ。",
+                    "指を鍵盤に叩きつける。",
+                    "音が跳ねる。",
+                    "天使のためじゃない。",
+                    "床を這うゴキブリと、眠れない俺たちのために。",
+                    "夜が重たくのしかかってくる。",
+                    "それでも、音がある限り、俺はまだ負けてない。",
+                    "さあ、弾け。",
+                    "このクソみたいな暗闇が、意味を持つまで。"
+                ],
+                EN: [
+                    "The sun died without a funeral.",
+                    "I pour cheap whiskey into a chipped glass.",
+                    "The piano sits in the corner like a silent coffin.",
+                    "But tonight, I have to make it speak.",
+                    "“Rhapsody”? Don't make me laugh.",
+                    "It’s not elegant.",
+                    "It’s just the groan of a man late on rent.",
+                    "I slam my fingers on the keys.",
+                    "The notes jump.",
+                    "Not for the angels.",
+                    "But for the cockroaches on the floor, and for us who can't sleep.",
+                    "The night hangs heavy.",
+                    "But as long as there is sound, I haven't lost yet.",
+                    "Play it.",
+                    "Until this damn darkness makes sense."
+                ]
+            },
+            // ... (他の詩もここに追加可能) ...
+            {
+                id: 4,
+                JP: ["--- FIN ---", "バーテンダー、ボトルを置いていけ。", "俺はここから一歩も動かない。"],
+                EN: ["--- FIN ---", "Bartender, leave the bottle.", "I’m not moving an inch."]
+            }
+        ];
+
+        // --- p5.js Setup (主に描画用) ---
+        function setup() {
+            createCanvas(windowWidth, windowHeight);
+            textAlign(CENTER, CENTER);
+            rectMode(CENTER);
+            
+            // MIDIファイルの読み込み開始
+            loadMidi();
+        }
+
+        function draw() {
+            background(20);
+
+            if (isPlaying) {
+                // 文字の描画
+                fill(220, 220, 220, alphaValue);
+                noStroke();
+                
+                let fSize = width > 600 ? 24 : 16;
+                textSize(fSize);
+                text(currentText, width / 2, height / 2);
+
+                // フェードイン処理
+                if (alphaValue < 255) alphaValue += 8;
+
+                // ビジュアライザー（現在鳴っている音の数で揺らす）
+                if(synth && synth.activeVoices > 0) {
+                    let shake = synth.activeVoices * 1.5;
+                    translate(random(-shake, shake), random(-shake, shake));
+                }
+            }
+        }
+
+        // --- Tone.js & MIDI処理 ---
+
+        async function loadMidi() {
+            // MIDIファイルを読み込む
+            // ★重要: ファイル名は実際に合わせて変更してください
+            const midiUrl = 'Nightfall_Rhapsody.mid'; 
+            
+            try {
+                const response = await fetch(midiUrl);
+                if (!response.ok) throw new Error("MIDI file not found");
+                const arrayBuffer = await response.arrayBuffer();
+                midiData = new Tone.Midi(arrayBuffer);
+                
+                // ロード完了、ボタン有効化
+                document.getElementById('loading').innerText = "MIDI READY.";
+                const btns = document.querySelectorAll('.start-btn');
+                btns.forEach(b => {
+                    b.disabled = false;
+                    b.innerText = b.innerText.replace("LOADING MIDI...", "");
+                });
+                
+            } catch (e) {
+                document.getElementById('loading').innerText = "ERROR: " + e.message;
+                console.error(e);
+            }
+        }
+
+        async function startMusic(lang) {
+            selectedLang = lang;
+            await Tone.start(); // ブラウザのオーディオコンテキスト起動
+            
+            // シンセサイザーの設定（少しピアノっぽく、少し冷たい音）
+            synth = new Tone.PolySynth(Tone.Synth, {
+                envelope: {
+                    attack: 0.02,
+                    decay: 0.1,
+                    sustain: 0.3,
+                    release: 1
+                },
+                oscillator: { type: "triangle" } // 丸みのある音
+            }).toDestination();
+            
+            // リバーブをかけて空間を広くする
+            const reverb = new Tone.Reverb(3).toDestination();
+            synth.connect(reverb);
+
+            // MIDIデータのスケジュール設定
+            if (midiData) {
+                Tone.Transport.cancel(); // リセット
+                
+                midiData.tracks.forEach(track => {
+                    track.notes.forEach(note => {
+                        // 1. 音を鳴らすスケジュール
+                        Tone.Transport.schedule(time => {
+                            synth.triggerAttackRelease(
+                                note.name, 
+                                note.duration, 
+                                time, 
+                                note.velocity
+                            );
+                            
+                            // 2. 詩を進めるトリガー (特定のタイミングで)
+                            // note.time (秒) を使って制御
+                            triggerPoetry(time);
+                            
+                        }, note.time);
+                    });
+                });
+                
+                // 最初の行をセット
+                updateText();
+                
+                // 再生開始
+                Tone.Transport.start();
+                isPlaying = true;
+                document.getElementById('ui-container').classList.add('hidden');
+            }
+        }
+
+        function triggerPoetry(currentTime) {
+            // 前回のトリガーから一定時間(minTimeBetweenLines)経過していないと次は出さない
+            // これにより、速いパッセージで文字が切り替わりすぎるのを防ぐ
+            if (currentTime - lastTriggerTime > minTimeBetweenLines) {
+                
+                // さらにランダム要素や、強い音（Velocity）の条件を加えることも可能
+                // ここではシンプルに時間経過で「次のフレーズ」へ
+                
+                advanceText();
+                lastTriggerTime = currentTime;
+            }
+        }
+
+        function advanceText() {
+            let currentPoemObj = poemsData[currentPoemIndex];
+            if(!currentPoemObj) return;
+            
+            let lines = currentPoemObj[selectedLang];
+
+            currentLineIndex++;
+
+            // 詩の終了判定
+            if (currentLineIndex >= lines.length) {
+                currentPoemIndex++;
+                currentLineIndex = 0;
+                
+                if (currentPoemIndex >= poemsData.length) {
+                    // 全終了時の処理
+                    currentPoemIndex = poemsData.length - 1;
+                    currentLineIndex = lines.length - 1;
+                }
+            }
+            
+            // フェードインリセット
+            alphaValue = 0; 
+            updateText();
+        }
+
+        function updateText() {
+            if(poemsData[currentPoemIndex]) {
+                let lines = poemsData[currentPoemIndex][selectedLang];
+                currentText = lines[currentLineIndex];
+            }
+        }
+
+        // イベントリスナー
+        document.getElementById('btn-jp').addEventListener('click', () => startMusic('JP'));
+        document.getElementById('btn-en').addEventListener('click', () => startMusic('EN'));
+        
+        function windowResized() { resizeCanvas(windowWidth, windowHeight); }
+    </script>
+</body>
+</html>
