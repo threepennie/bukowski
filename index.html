@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <title>Bukowski's Drunken Sway</title>
+    <title>play the piano drunk like a percussion instrument until the fingers begin to bleed a bit</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #111; user-select: none; }
         
@@ -24,15 +24,39 @@
             color: #fff;
             font-family: 'Courier New', Courier, monospace;
             pointer-events: none;
+            padding: 0 20px;
+            width: 100%; /* Ensure full width for centering */
         }
-        h1 { font-weight: normal; letter-spacing: 4px; margin-bottom: 15px; text-transform: uppercase; color: #e0e0e0; text-shadow: 0 0 10px rgba(255,255,255,0.3); }
-        p { font-size: 14px; color: #aaa; margin-top: 5px; letter-spacing: 1px; }
         
-        #status-text { color: #666; margin-top: 30px; font-size: 12px; letter-spacing: 2px; transition: color 0.3s; }
+        h1 { 
+            font-weight: bold; 
+            font-size: 48px;
+            letter-spacing: 8px; 
+            margin-top: 20px; 
+            margin-bottom: 15px; 
+            text-transform: uppercase; 
+            color: #e0e0e0; 
+            text-shadow: 0 0 10px rgba(255,255,255,0.3); 
+        }
+        
+        .quote { 
+            font-size: 16px; 
+            color: #aaa; 
+            margin-top: 0; 
+            letter-spacing: 1px; 
+            line-height: 1.6;
+            font-style: italic;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        
+        #status-text { color: #666; margin-top: 40px; font-size: 12px; letter-spacing: 2px; transition: color 0.3s; }
         
         #btn-container {
             margin-top: 40px;
             display: flex;
+            justify-content: center; /* CENTER ALIGN BUTTONS */
             gap: 20px;
             opacity: 0;
             transition: opacity 0.5s;
@@ -126,8 +150,9 @@
 <body>
     <div id="overlay">
         <div id="text-content">
-            <h1>The Drunken Piano</h1>
-            <p>"until the damn darkness makes sense"</p>
+            <p class="quote">"play the piano drunk like a percussion instrument<br>until the fingers begin to bleed a bit"</p>
+            <h1>THE DRUNKEN PIANO</h1>
+            
             <div id="status-text">LOADING SAMPLES...</div>
             <div id="btn-container">
                 <button id="btn-en" class="start-btn">ENTER (ENGLISH)</button>
@@ -408,7 +433,7 @@
 
         // --- Logic ---
         let trauma = 0; let time = 0; 
-        let swayX = 0, swayY = 0, swayZ = 0; // ADDED swayZ
+        let swayX = 0, swayY = 0, swayZ = 0; 
 
         function enterBar(lang) {
             Tone.start().then(() => {
@@ -493,7 +518,7 @@
             
             swayX += (targetSwayX - swayX) * 0.02; 
             swayY += (targetSwayY - swayY) * 0.02;
-            swayZ += (targetSwayZ - swayZ) * 0.01; // Slower lerp for heavy feel
+            swayZ += (targetSwayZ - swayZ) * 0.01; 
 
             const shakeX = (Math.random() - 0.5) * trauma * trauma * 0.8;
             const shakeY = (Math.random() - 0.5) * trauma * trauma * 0.8;
@@ -501,19 +526,13 @@
 
             camera.position.x = baseCameraPos.x + swayX + shakeX;
             camera.position.y = baseCameraPos.y + swayY + shakeY;
-            // Apply Z sway
             camera.position.z = baseCameraPos.z + swayZ + shakeZ;
 
-            // Dynamic LookAt: Head droops when leaning forward
-            // When swayZ is positive (back), head up. When negative (forward), head down.
             const headDroop = Math.max(0, -swayZ * 0.5); 
             camera.lookAt(0, pianoYOffset + 2 - headDroop, 0);
 
             trauma = Math.max(trauma - 0.01, 0);
 
-            // Adjust Bokeh Focus based on camera distance to piano
-            // Piano keys are roughly at Z = 0 (in world space of group, but group is at Z=0)
-            // Camera Z changes.
             const distToKeys = camera.position.distanceTo(new THREE.Vector3(0, pianoYOffset, 0));
             bokehPass.uniforms[ 'focus' ].value += (distToKeys - bokehPass.uniforms[ 'focus' ].value) * 0.1;
 
